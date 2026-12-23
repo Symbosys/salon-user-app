@@ -1,1 +1,3 @@
-export const API_URL = "http://192.168.137.1:5000";
+import { IS_PRODUCTION, LOCAL_API_URL, PRODUCTION_API_URL } from "./config";
+
+export const API_URL = IS_PRODUCTION ? PRODUCTION_API_URL : LOCAL_API_URL;

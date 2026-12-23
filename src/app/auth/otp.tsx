@@ -17,8 +17,12 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 export default function OTPScreen() {
   const router = useRouter();
-  const { mobile } = useLocalSearchParams<{ mobile: string }>();
+  const { mobile, otpMessage: initialOtpMessage } = useLocalSearchParams<{
+    mobile: string;
+    otpMessage?: string;
+  }>();
   const [otp, setOtp] = useState(["", "", "", ""]);
+  const [otpMessage, setOtpMessage] = useState(initialOtpMessage || "");
   const [timer, setTimer] = useState(56);
   const [loading, setLoading] = useState(false);
   const inputRefs = useRef<(TextInput | null)[]>([]);
@@ -68,10 +72,14 @@ export default function OTPScreen() {
         Alert.alert("Error", data.message || "Failed to resend OTP");
         return;
       }
+      const newOtpMessage =
+        data.message ||
+        (data.otp ? `Your new OTP is ${data.otp}` : "A new OTP has been sent.");
       setOtp(["", "", "", ""]);
+      setOtpMessage(newOtpMessage);
       setTimer(56);
       inputRefs.current[0]?.focus();
-      Alert.alert("OTP Sent", "A new OTP has been sent.");
+      Alert.alert("OTP Sent", newOtpMessage);
     } catch (error) {
       console.error(error);
       Alert.alert("Connection Error", "Unable to connect to the server.");
@@ -142,6 +150,29 @@ export default function OTPScreen() {
               <Text style={styles.editIcon}>✎</Text>
             </Pressable>
           </View>
+          {otpMessage ? (
+            <View
+              style={{
+                backgroundColor: "#F5F2FF",
+                borderRadius: 10,
+                paddingVertical: 8,
+                paddingHorizontal: 14,
+                marginBottom: 16,
+                alignSelf: "center",
+              }}
+            >
+              <Text
+                style={{
+                  color: "#5B3CC4",
+                  fontSize: 13,
+                  fontWeight: "600",
+                  textAlign: "center",
+                }}
+              >
+                {otpMessage}
+              </Text>
+            </View>
+          ) : null}
           <View style={styles.otpContainer}>
             {otp.map((digit, index) => (
               <TextInput

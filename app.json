@@ -7,16 +7,14 @@
     "icon": "./assets/images/icon.png",
     "scheme": "salonapp",
     "userInterfaceStyle": "automatic",
-
+    "owner": "symbosys",
     "updates": {
       "enabled": false,
       "checkAutomatically": "NEVER"
     },
-
     "ios": {
       "icon": "./assets/expo.icon"
     },
-
     "android": {
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
@@ -28,12 +26,10 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.sakshi2910.SalonApp"
     },
-
     "web": {
       "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
-
     "plugins": [
       "expo-router",
       "expo-notifications",
@@ -48,16 +44,14 @@
       "expo-image",
       "expo-web-browser"
     ],
-
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
     },
-
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "bcca8fe7-8c3d-450a-94bd-5ae63cf034a4"
+        "projectId": "b0a9bd96-b387-45c5-8051-e826ab12123c"
       }
     }
   }

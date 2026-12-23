@@ -39,10 +39,14 @@ export default function LoginScreen() {
         Alert.alert("Error", data.message || "Failed to send OTP");
         return;
       }
+      const otpMessage =
+        data.message || (data.otp ? `Your OTP is ${data.otp}` : "OTP sent");
+      Alert.alert("OTP Sent", otpMessage);
       router.push({
         pathname: "/auth/otp",
         params: {
           mobile,
+          otpMessage,
         },
       } as any);
     } catch (error) {
