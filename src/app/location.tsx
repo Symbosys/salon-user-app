@@ -12,14 +12,53 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+
+const formatErrorDetail = (error: unknown): string => {
+  if (!error) return "Unknown error";
+  if (error instanceof Error) {
+    const code = (error as { code?: string }).code;
+    return code ? `${code}: ${error.message}` : error.message;
+  }
+  return String(error);
+};
+
 export default function LocationScreen() {
   const router = useRouter();
   const [loadingLocation, setLoadingLocation] = useState(false);
   const handleAllowLocation = async () => {
     if (loadingLocation) return;
     setLoadingLocation(true);
+    let stage = "INIT";
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      // Stage 1: Foreground permission
+      stage = "PERMISSION";
+      let status: Location.PermissionStatus;
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        status = perm.status;
+      } catch (permError) {
+        console.error("[Location][PERMISSION]", permError);
+        Alert.alert(
+          "Location Permission Error",
+          `Unable to request location permission (${formatErrorDetail(permError)}). Please enable Location permission in app settings.`,
+        );
+        return;
+      }
       if (status !== "granted") {
         Alert.alert(
           "Location Permission Required",
@@ -27,77 +66,201 @@ export default function LocationScreen() {
         );
         return;
       }
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
+
+      // Stage 2: Device GPS toggle check
+      stage = "SERVICES";
+      try {
+        const servicesEnabled = await Location.hasServicesEnabledAsync();
+        if (!servicesEnabled) {
+          Alert.alert(
+            "Turn On Location",
+            "Please turn on your phone's GPS / Location service and try again.",
+          );
+          return;
+        }
+      } catch (svcError) {
+        console.warn("[Location][SERVICES]", svcError);
+      }
+
+      // Stage 3: Multi-tier GPS detection (each tier isolated so one failure never aborts all)
+      stage = "GPS";
+      let location: Location.LocationObject | null = null;
+      let lastGpsError: unknown = null;
+
+      try {
+        location = await withTimeout(
+          Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          }),
+          10000,
+          "Balanced GPS",
+        );
+      } catch (err) {
+        lastGpsError = err;
+        console.warn("[Location][GPS Balanced failed]", err);
+      }
+
+      if (!location) {
+        try {
+          location = await withTimeout(
+            Location.getCurrentPositionAsync({
+              accuracy: Location.Accuracy.Low,
+            }),
+            8000,
+            "Low GPS",
+          );
+        } catch (err) {
+          lastGpsError = err;
+          console.warn("[Location][GPS Low failed]", err);
+        }
+      }
+
+      if (!location) {
+        try {
+          location = await Location.getLastKnownPositionAsync({
+            maxAge: 15 * 60 * 1000,
+            requiredAccuracy: 5000,
+          });
+        } catch (err) {
+          lastGpsError = err;
+          console.warn("[Location][GPS LastKnown failed]", err);
+        }
+      }
+
+      if (!location) {
+        Alert.alert(
+          "Location Error",
+          `Could not detect GPS signal (${formatErrorDetail(lastGpsError)}). Please turn on Location Accuracy / move near a window and try again.`,
+        );
+        return;
+      }
+
       const { latitude, longitude } = location.coords;
-      const response = await fetch(`${API_URL}/api/location/reverse-geocode`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+
+      // Stage 4: Reverse geocode (backend Ola Maps with 10s timeout -> on-device fallback -> safe coords fallback)
+      stage = "REVERSE_GEOCODE";
+      let detectedLocation: {
+        latitude: number;
+        longitude: number;
+        locality: string;
+        city: string;
+        state: string;
+        pincode: string;
+        address: string;
+      } | null = null;
+
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        try {
+          const response = await fetch(
+            `${API_URL}/api/location/reverse-geocode`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                latitude,
+                longitude,
+              }),
+              signal: controller.signal,
+            },
+          );
+          const rawText = await response.text();
+          let data: any = null;
+          try {
+            data = rawText ? JSON.parse(rawText) : null;
+          } catch {
+            data = null;
+          }
+          const address = data?.result;
+          if (response.ok && address) {
+            const components = address.address_components || [];
+            const getComponent = (type: string) => {
+              const component = components.find((item: any) =>
+                item.types?.includes(type),
+              );
+              return component?.long_name || "";
+            };
+            const city =
+              getComponent("locality") ||
+              getComponent("administrative_area_level_2") ||
+              "";
+            const state = getComponent("administrative_area_level_1");
+            const pincode = getComponent("postal_code");
+            const formatted = address.formatted_address || "";
+            detectedLocation = {
+              latitude,
+              longitude,
+              locality: formatted,
+              city,
+              state,
+              pincode,
+              address: formatted,
+            };
+          } else {
+            console.warn(
+              "[Location][Backend ReverseGeocode failed]",
+              response.status,
+              rawText,
+            );
+          }
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      } catch (apiError) {
+        console.warn("[Location][Backend ReverseGeocode error]", apiError);
+      }
+
+      if (!detectedLocation) {
+        try {
+          const deviceResults = await withTimeout(
+            Location.reverseGeocodeAsync({ latitude, longitude }),
+            8000,
+            "On-device geocode",
+          );
+          const first = deviceResults?.[0];
+          if (first) {
+            const parts = [
+              first.name,
+              first.street,
+              first.district || first.subregion,
+              first.city,
+              first.region,
+              first.postalCode,
+            ].filter(Boolean);
+            const formatted = Array.from(new Set(parts)).join(", ");
+            detectedLocation = {
+              latitude,
+              longitude,
+              locality: formatted || first.city || first.district || "Current Location",
+              city: first.city || first.subregion || "",
+              state: first.region || "",
+              pincode: first.postalCode || "",
+              address: formatted || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+            };
+          }
+        } catch (geoError) {
+          console.warn("[Location][On-device geocode error]", geoError);
+        }
+      }
+
+      if (!detectedLocation) {
+        const coordText = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+        detectedLocation = {
           latitude,
           longitude,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        console.error("Ola Maps Error:", data);
-        Alert.alert(
-          "Location Error",
-          "Unable to detect your location. Please try again.",
-        );
-        return;
+          locality: "Current Location",
+          city: "",
+          state: "",
+          pincode: "",
+          address: coordText,
+        };
       }
-      const address = data?.result;
-      if (!address) {
-        Alert.alert(
-          "Location Error",
-          "Unable to find your area. Please try again.",
-        );
-        return;
-      }
-      const components = address.address_components || [];
-      console.log("========== ADDRESS COMPONENTS ==========");
-      console.dir(components, { depth: null });
-      console.log("========================================");
-      const getComponent = (type: string) => {
-        const component = components.find((item: any) =>
-          item.types?.includes(type),
-        );
-        return component?.long_name || "";
-      };
-      const locality =
-        getComponent("sublocality") ||
-        getComponent("neighborhood") ||
-        getComponent("sublocality_level_3") ||
-        getComponent("locality") ||
-        "";
-      const city =
-        getComponent("locality") ||
-        getComponent("administrative_area_level_2") ||
-        "";
-      const state = getComponent("administrative_area_level_1");
-      const pincode = getComponent("postal_code");
-      const detectedLocation = {
-        latitude,
-        longitude,
-        locality: address.formatted_address || "",
-        city,
-        state,
-        pincode,
-        address: address.formatted_address || "",
-      };
-      console.log("========== DETECTED LOCATION ==========");
-      console.log("Latitude:", latitude);
-      console.log("Longitude:", longitude);
-      console.log("Locality / Area:", locality);
-      console.log("City:", city);
-      console.log("State:", state);
-      console.log("Pincode:", pincode);
-      console.log("Full Address:", address.formatted_address);
-      console.log("========================================");
+
+      // Stage 5: Persist and enter Home
+      stage = "SAVE";
       await AsyncStorage.setItem(
         "userLocation",
         JSON.stringify(detectedLocation),
@@ -105,10 +268,10 @@ export default function LocationScreen() {
       await AsyncStorage.setItem("userLocationSaved", "true");
       router.replace("/(tabs)" as any);
     } catch (error) {
-      console.error("Location Error:", error);
+      console.error(`[Location][${stage}]`, error);
       Alert.alert(
         "Location Error",
-        "Unable to detect your current location. Please try again.",
+        `Failed at ${stage}: ${formatErrorDetail(error)}`,
       );
     } finally {
       setLoadingLocation(false);
