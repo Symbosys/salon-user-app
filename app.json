@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "SalonApp",
+    "name": "Book My Salon",
     "slug": "SalonApp",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,12 +13,12 @@
       "checkAutomatically": "NEVER"
     },
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png"
     },
     "android": {
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -36,9 +36,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 260
         }
       ],
       "expo-image",

@@ -72,9 +72,11 @@ export default function OTPScreen() {
         Alert.alert("Error", data.message || "Failed to resend OTP");
         return;
       }
-      const newOtpMessage =
-        data.message ||
-        (data.otp ? `Your new OTP is ${data.otp}` : "A new OTP has been sent.");
+      const newOtpMessage = data.otp
+        ? data.message && String(data.message).includes(String(data.otp))
+          ? data.message
+          : `${data.message || "OTP sent successfully"}. Your OTP is ${data.otp}`
+        : data.message || "A new OTP has been sent.";
       setOtp(["", "", "", ""]);
       setOtpMessage(newOtpMessage);
       setTimer(56);

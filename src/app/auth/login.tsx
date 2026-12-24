@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -39,8 +40,11 @@ export default function LoginScreen() {
         Alert.alert("Error", data.message || "Failed to send OTP");
         return;
       }
-      const otpMessage =
-        data.message || (data.otp ? `Your OTP is ${data.otp}` : "OTP sent");
+      const otpMessage = data.otp
+        ? data.message && String(data.message).includes(String(data.otp))
+          ? data.message
+          : `${data.message || "OTP sent successfully"}. Your OTP is ${data.otp}`
+        : data.message || "OTP sent";
       Alert.alert("OTP Sent", otpMessage);
       router.push({
         pathname: "/auth/otp",
@@ -68,9 +72,13 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.logoCircle}>
-            <Text style={styles.logoText}>S</Text>
+            <Image
+              source={require("@/assets/images/icon.png")}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
           </View>
-          <Text style={styles.title}>Welcome to SalonApp</Text>
+          <Text style={styles.title}>Welcome to Book My Salon</Text>
           <Text style={styles.subtitle}>
             Book your salon appointment in just a few steps
           </Text>
@@ -131,19 +139,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   logoCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: "#F0EBFF",
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#E5EAF2",
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",
     marginBottom: 24,
+    overflow: "hidden",
   },
-  logoText: {
-    fontSize: 32,
-    fontWeight: "800",
-    color: "#5B3CC4",
+  logoImage: {
+    width: 72,
+    height: 72,
   },
   title: {
     fontSize: 26,

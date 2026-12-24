@@ -1,37 +1,40 @@
 import { Image } from "expo-image";
 import * as SplashScreen from "expo-splash-screen";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Dimensions, StyleSheet, View } from "react-native";
 import Animated, { Easing, Keyframe } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 const INITIAL_SCALE_FACTOR = Dimensions.get("screen").height / 90;
-const DURATION = 600;
-export function AnimatedSplashOverlay() {
+const DURATION = 450;
+export function AnimatedSplashOverlay({ ready = true }: { ready?: boolean }) {
+  const [nativeHidden, setNativeHidden] = useState(false);
   const [animate, setAnimate] = useState(false);
   const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    if (!nativeHidden || !ready || animate) return;
+    // Brief hold so the logo is clearly shown and route redirect (e.g. /auth/login) settles behind it
+    const timer = setTimeout(() => {
+      setAnimate(true);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [nativeHidden, ready, animate]);
+
   if (!visible) return null;
   const splashKeyframe = new Keyframe({
     0: {
-      transform: [{ scale: 1 }],
       opacity: 1,
-    },
-    20: {
-      opacity: 1,
-    },
-    70: {
-      opacity: 0,
-      easing: Easing.elastic(0.7),
     },
     100: {
       opacity: 0,
-      transform: [{ scale: 1 }],
-      easing: Easing.elastic(0.7),
+      easing: Easing.out(Easing.ease),
     },
   });
   const image = (
     <Image
-      style={styles.image}
-      source={require("@/assets/images/expo-logo.png")}
+      style={styles.splashImage}
+      contentFit="contain"
+      source={require("@/assets/images/splash-icon.png")}
     />
   );
   return animate ? (
@@ -50,7 +53,7 @@ export function AnimatedSplashOverlay() {
     <View
       onLayout={() => {
         SplashScreen.hideAsync().finally(() => {
-          setAnimate(true);
+          setNativeHidden(true);
         });
       }}
       style={styles.splashOverlay}
@@ -148,9 +151,14 @@ const styles = StyleSheet.create({
     height: 128,
     position: "absolute",
   },
+  splashImage: {
+    width: "78%",
+    maxWidth: 320,
+    aspectRatio: 1449 / 337,
+  },
   splashOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "#208AEF",
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
     zIndex: 1000,

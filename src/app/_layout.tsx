@@ -1,4 +1,3 @@
-import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { API_URL } from "@/constants/api";
 import { setupCustomerNotificationTapHandler } from "@/services/notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -12,32 +11,56 @@ import {
   useSegments,
 } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
-import { AppState, useColorScheme } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, StyleSheet, useColorScheme, View } from "react-native";
 SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const [isInitialReady, setIsInitialReady] = useState(false);
   useEffect(() => {
     const unsubscribe = setupCustomerNotificationTapHandler();
     return unsubscribe;
   }, []);
   return (
     <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AuthCheck />
-      <Stack screenOptions={{ headerShown: false }}>
+      <AuthCheck onReady={() => setIsInitialReady(true)} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: "#FFFFFF" },
+          animation: "none",
+        }}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="salon/[id]" />
         <Stack.Screen name="account-suspended" />
       </Stack>
+      {!isInitialReady && (
+        <View style={styles.whiteGate} pointerEvents="none" />
+      )}
     </ThemeProvider>
   );
 }
-function AuthCheck() {
+const styles = StyleSheet.create({
+  whiteGate: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#FFFFFF",
+    zIndex: 9999,
+  },
+});
+function AuthCheck({ onReady }: { onReady: () => void }) {
   const router = useRouter();
   const segments = useSegments();
+  const didHideSplash = useRef(false);
   useEffect(() => {
     let isMounted = true;
+    const finishStartup = () => {
+      if (!didHideSplash.current) {
+        didHideSplash.current = true;
+        onReady();
+        SplashScreen.hideAsync().catch(() => {});
+      }
+    };
     const checkRoute = async () => {
       try {
         const token = await AsyncStorage.getItem("authToken");
@@ -49,7 +72,10 @@ function AuthCheck() {
         if (!token) {
           if (!isAuthScreen) {
             router.replace("/auth/login");
+            // Wait until the login screen segment is active before revealing the app
+            return;
           }
+          finishStartup();
           return;
         }
         const customerId = await AsyncStorage.getItem("customerId");
@@ -68,7 +94,9 @@ function AuthCheck() {
                 console.log("ACCOUNT IS SUSPENDED");
                 if (!isSuspendedScreen && isMounted) {
                   router.replace("/account-suspended");
+                  return;
                 }
+                finishStartup();
                 return;
               }
               console.log("ACCOUNT STATUS:", statusData.status);
@@ -81,7 +109,9 @@ function AuthCheck() {
         if (locationSaved !== "true") {
           if (!isLocationScreen && !isSuspendedScreen) {
             router.replace("/location");
+            return;
           }
+          finishStartup();
           return;
         }
         const lastResponse =
@@ -118,6 +148,7 @@ function AuthCheck() {
                     : ("/(tabs)/bookings" as any),
                 );
               }
+              finishStartup();
               return;
             }
           }
@@ -127,10 +158,13 @@ function AuthCheck() {
           return;
         }
         if (isTabsScreen) {
+          finishStartup();
           return;
         }
+        finishStartup();
       } catch (error) {
         console.log("Route check error:", error);
+        finishStartup();
       }
     };
     checkRoute();
